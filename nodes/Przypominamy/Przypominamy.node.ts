@@ -5,7 +5,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeConnectionType, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionType, NodeOperationError } from 'n8n-workflow';
 
 import {
 	accountFields,
@@ -27,11 +27,11 @@ export class Przypominamy implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Przypominamy.com SMS',
 		name: 'przypominamy',
-		icon: 'file:przypominamy.svg',
+		icon: { light: 'file:przypominamy.svg', dark: 'file:przypominamy.svg' },
 		group: ['output'],
 		version: 1,
 		subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
-		description: 'Wysyłka SMS i wiadomości głosowych, kontakty, grupy, czarna lista i raporty w API SMS przypominamy.com',
+		description: 'Send SMS and voice messages, manage contacts and groups, and check delivery reports',
 		defaults: { name: 'Przypominamy.com SMS' },
 		inputs: [NodeConnectionType.Main],
 		outputs: [NodeConnectionType.Main],
@@ -39,17 +39,17 @@ export class Przypominamy implements INodeType {
 		credentials: [{ name: 'przypominamyApi', required: true }],
 		properties: [
 			{
-				displayName: 'Zasób',
+				displayName: 'Resource',
 				name: 'resource',
 				type: 'options',
 				noDataExpression: true,
 				options: [
-					{ name: 'Wiadomość', value: 'message' },
-					{ name: 'Kontakt', value: 'contact' },
-					{ name: 'Grupa', value: 'group' },
-					{ name: 'Czarna lista', value: 'blacklist' },
-					{ name: 'Konto', value: 'account' },
-					{ name: 'Szablon', value: 'template' },
+					{ name: 'Account', value: 'account' },
+					{ name: 'Blacklist', value: 'blacklist' },
+					{ name: 'Contact', value: 'contact' },
+					{ name: 'Group', value: 'group' },
+					{ name: 'Message', value: 'message' },
+					{ name: 'Template', value: 'template' },
 				],
 				default: 'message',
 			},
@@ -91,7 +91,7 @@ export class Przypominamy implements INodeType {
 				} else if (resource === 'template') {
 					result = await executeTemplate.call(this, operation, i);
 				} else {
-					throw new NodeOperationError(this.getNode(), `Nieznany zasób "${resource}"`, { itemIndex: i });
+					throw new NodeOperationError(this.getNode(), `Unknown resource "${resource}"`, { itemIndex: i });
 				}
 
 				const rows = Array.isArray(result) ? result : [result];
@@ -112,7 +112,9 @@ export class Przypominamy implements INodeType {
 					});
 					continue;
 				}
-				throw error;
+				throw error instanceof NodeApiError || error instanceof NodeOperationError
+					? error
+					: new NodeOperationError(this.getNode(), error instanceof Error ? error : String(error), { itemIndex: i });
 			}
 		}
 
@@ -126,23 +128,23 @@ async function executeMessage(this: IExecuteFunctions, operation: string, i: num
 	if (operation === 'sendSms' || operation === 'sendVoice') {
 		const to = parseRecipients(this.getNodeParameter('to', i));
 		if (!to || (Array.isArray(to) && to.length === 0)) {
-			throw new NodeOperationError(this.getNode(), 'Podaj co najmniej jednego odbiorcę w polu "Odbiorca (to)"', { itemIndex: i });
+			throw new NodeOperationError(this.getNode(), 'Enter at least one recipient', { itemIndex: i });
 		}
 		const text = (this.getNodeParameter('text', i, '') as string).trim();
 		const add = this.getNodeParameter('additionalFields', i, {}) as IDataObject;
 
 		const body: IDataObject = { to };
-		if (text) body.text = text;
+		if (text && (operation === 'sendSms' || !add.templateId)) body.text = text;
 		if (add.templateId) {
 			body.template_id = String(add.templateId);
-			const params = parseJsonObject.call(this, add.params, 'Parametry szablonu (params)', i);
+			const params = parseJsonObject.call(this, add.params, 'Template Parameters', i);
 			if (params && Object.keys(params).length > 0) body.params = params;
 		}
 		if (!body.text && !body.template_id) {
-			throw new NodeOperationError(this.getNode(), 'Podaj treść wiadomości albo ID szablonu', { itemIndex: i });
+			throw new NodeOperationError(this.getNode(), 'Enter the message text or a template ID', { itemIndex: i });
 		}
 		if (add.purpose) body.purpose = String(add.purpose).trim();
-		if (add.from) body.from = String(add.from).trim();
+		if (operation === 'sendSms' && add.from) body.from = String(add.from).trim();
 		const sendAt = toIso(add.sendAt);
 		if (sendAt) body.send_at = sendAt;
 		if (add.sendWindow) body.send_window = String(add.sendWindow).trim();
@@ -151,7 +153,13 @@ async function executeMessage(this: IExecuteFunctions, operation: string, i: num
 		if (add.reference) body.reference = String(add.reference);
 
 		const headers: Record<string, string> = {};
-		if (add.idempotencyKey) headers['Idempotency-Key'] = String(add.idempotencyKey).slice(0, 128);
+		if (add.idempotencyKey) {
+			const key = String(add.idempotencyKey);
+			if (key.length > 128) {
+				throw new NodeOperationError(this.getNode(), 'Limit the idempotency key to 128 characters', { itemIndex: i });
+			}
+			headers['Idempotency-Key'] = key;
+		}
 
 		if (operation === 'sendSms') {
 			if (add.priority === true) body.priority = true;
@@ -160,7 +168,7 @@ async function executeMessage(this: IExecuteFunctions, operation: string, i: num
 
 		body.lector = this.getNodeParameter('lector', i, 'ewa') as string;
 		const tries = this.getNodeParameter('tries', i, 1) as number;
-		if (tries && tries !== 1) body.tries = tries;
+		if (tries && tries !== 1) body.try = tries;
 		return przypominamyRequest.call(this, 'POST', '/v1/voice', body, undefined, i, headers);
 	}
 
@@ -187,7 +195,7 @@ async function executeMessage(this: IExecuteFunctions, operation: string, i: num
 		return przypominamyRequest.call(this, 'GET', '/v1/messages', undefined, qs, i);
 	}
 
-	throw new NodeOperationError(this.getNode(), `Nieznana operacja "${operation}" dla zasobu Wiadomość`, { itemIndex: i });
+	throw new NodeOperationError(this.getNode(), `Unknown message operation "${operation}"`, { itemIndex: i });
 }
 
 // ── Kontakt ────────────────────────────────────────────────────────────────
@@ -199,7 +207,7 @@ async function executeContact(this: IExecuteFunctions, operation: string, i: num
 		if (fields.firstName !== undefined && fields.firstName !== '') body.first_name = String(fields.firstName);
 		if (fields.lastName !== undefined && fields.lastName !== '') body.last_name = String(fields.lastName);
 		if (fields.email !== undefined && fields.email !== '') body.email = String(fields.email);
-		const custom = parseJsonObject.call(this, fields.fields, 'Pola własne (fields)', i);
+		const custom = parseJsonObject.call(this, fields.fields, 'Custom Fields', i);
 		if (custom && Object.keys(custom).length > 0) body.fields = custom;
 		if (fields.groups !== undefined && String(fields.groups).trim() !== '') {
 			body.groups = parseMsisdnList(fields.groups);
@@ -223,7 +231,7 @@ async function executeContact(this: IExecuteFunctions, operation: string, i: num
 		return przypominamyRequest.call(this, 'DELETE', `/v1/contacts/${id}`, undefined, undefined, i);
 	}
 
-	throw new NodeOperationError(this.getNode(), `Nieznana operacja "${operation}" dla zasobu Kontakt`, { itemIndex: i });
+	throw new NodeOperationError(this.getNode(), `Unknown contact operation "${operation}"`, { itemIndex: i });
 }
 
 // ── Grupa ──────────────────────────────────────────────────────────────────
@@ -240,11 +248,11 @@ async function executeGroup(this: IExecuteFunctions, operation: string, i: numbe
 		const id = encodeURIComponent((this.getNodeParameter('groupId', i) as string).trim());
 		const msisdns = parseMsisdnList(this.getNodeParameter('msisdns', i));
 		if (msisdns.length === 0) {
-			throw new NodeOperationError(this.getNode(), 'Podaj co najmniej jeden numer', { itemIndex: i });
+			throw new NodeOperationError(this.getNode(), 'Enter at least one number', { itemIndex: i });
 		}
 		return przypominamyRequest.call(this, 'POST', `/v1/groups/${id}/contacts`, { msisdns }, undefined, i);
 	}
-	throw new NodeOperationError(this.getNode(), `Nieznana operacja "${operation}" dla zasobu Grupa`, { itemIndex: i });
+	throw new NodeOperationError(this.getNode(), `Unknown group operation "${operation}"`, { itemIndex: i });
 }
 
 // ── Czarna lista ───────────────────────────────────────────────────────────
@@ -253,7 +261,7 @@ async function executeBlacklist(this: IExecuteFunctions, operation: string, i: n
 	if (operation === 'add') {
 		const msisdns = parseMsisdnList(this.getNodeParameter('msisdns', i));
 		if (msisdns.length === 0) {
-			throw new NodeOperationError(this.getNode(), 'Podaj co najmniej jeden numer', { itemIndex: i });
+			throw new NodeOperationError(this.getNode(), 'Enter at least one number', { itemIndex: i });
 		}
 		const body: IDataObject = { msisdns };
 		const reason = (this.getNodeParameter('reason', i, '') as string).trim();
@@ -273,7 +281,7 @@ async function executeBlacklist(this: IExecuteFunctions, operation: string, i: n
 		};
 		return przypominamyRequest.call(this, 'GET', '/v1/blacklist', undefined, qs, i);
 	}
-	throw new NodeOperationError(this.getNode(), `Nieznana operacja "${operation}" dla zasobu Czarna lista`, { itemIndex: i });
+	throw new NodeOperationError(this.getNode(), `Unknown blacklist operation "${operation}"`, { itemIndex: i });
 }
 
 // ── Konto ──────────────────────────────────────────────────────────────────
@@ -295,9 +303,9 @@ async function executeAccount(this: IExecuteFunctions, operation: string, i: num
 	}
 	if (operation === 'lookup') {
 		const msisdn = encodeURIComponent((this.getNodeParameter('msisdn', i) as string).trim());
-		return przypominamyRequest.call(this, 'GET', `/v1/numbers/${msisdn}/lookup`, undefined, undefined, i);
+		return przypominamyRequest.call(this, 'POST', `/v1/numbers/${msisdn}/lookup`, undefined, undefined, i);
 	}
-	throw new NodeOperationError(this.getNode(), `Nieznana operacja "${operation}" dla zasobu Konto`, { itemIndex: i });
+	throw new NodeOperationError(this.getNode(), `Unknown account operation "${operation}"`, { itemIndex: i });
 }
 
 // ── Szablon ────────────────────────────────────────────────────────────────
@@ -306,5 +314,5 @@ async function executeTemplate(this: IExecuteFunctions, operation: string, i: nu
 	if (operation === 'list') {
 		return przypominamyRequest.call(this, 'GET', '/v1/templates', undefined, undefined, i);
 	}
-	throw new NodeOperationError(this.getNode(), `Nieznana operacja "${operation}" dla zasobu Szablon`, { itemIndex: i });
+	throw new NodeOperationError(this.getNode(), `Unknown template operation "${operation}"`, { itemIndex: i });
 }

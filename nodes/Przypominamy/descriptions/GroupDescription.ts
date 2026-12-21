@@ -4,15 +4,15 @@ const show = (operation: string[]) => ({ show: { resource: ['group'], operation 
 
 export const groupOperations: INodeProperties[] = [
 	{
-		displayName: 'Operacja',
+		displayName: 'Operation',
 		name: 'operation',
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['group'] } },
 		options: [
-			{ name: 'Lista', value: 'list', action: 'Lista grup', description: 'GET /v1/groups' },
-			{ name: 'Utwórz', value: 'create', action: 'Utwórz grupę', description: 'POST /v1/groups' },
-			{ name: 'Dodaj kontakty', value: 'addContacts', action: 'Dodaj kontakty do grupy', description: 'POST /v1/groups/{id}/contacts' },
+			{ name: 'List', value: 'list', action: 'List groups', description: 'GET /v1/groups' },
+			{ name: 'Create', value: 'create', action: 'Create a group', description: 'POST /v1/groups' },
+			{ name: 'Add Contacts', value: 'addContacts', action: 'Add contacts to group', description: 'POST /v1/groups/{ID}/contacts' },
 		],
 		default: 'list',
 	},
@@ -20,17 +20,17 @@ export const groupOperations: INodeProperties[] = [
 
 export const groupFields: INodeProperties[] = [
 	{
-		displayName: 'Nazwa',
+		displayName: 'Name',
 		name: 'name',
 		type: 'string',
 		required: true,
 		default: '',
 		placeholder: 'VIP',
 		displayOptions: show(['create']),
-		description: 'Do 80 znaków, unikalna (bez rozróżniania wielkości liter)',
+		description: 'Unique case-insensitive name, up to 80 characters',
 	},
 	{
-		displayName: 'ID grupy',
+		displayName: 'Group ID',
 		name: 'groupId',
 		type: 'string',
 		required: true,
@@ -39,13 +39,13 @@ export const groupFields: INodeProperties[] = [
 		displayOptions: show(['addContacts']),
 	},
 	{
-		displayName: 'Numery (msisdns)',
+		displayName: 'Phone Numbers',
 		name: 'msisdns',
 		type: 'string',
 		required: true,
 		default: '',
 		placeholder: '+48600100200, +48600100201',
 		displayOptions: show(['addContacts']),
-		description: 'Numery po przecinku (do 500). Numery bez kontaktu zostaną dodane do książki.',
+		description: 'Up to 500 comma-separated numbers. Missing contacts are created.',
 	},
 ];

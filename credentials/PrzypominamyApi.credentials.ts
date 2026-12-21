@@ -16,7 +16,7 @@ export class PrzypominamyApi implements ICredentialType {
 
 	properties: INodeProperties[] = [
 		{
-			displayName: 'Klucz API',
+			displayName: 'API Key',
 			name: 'apiKey',
 			type: 'string',
 			typeOptions: { password: true },
@@ -24,24 +24,24 @@ export class PrzypominamyApi implements ICredentialType {
 			required: true,
 			placeholder: 'pk_live_…',
 			description:
-				'Klucz API z panelu app.przypominamy.com → Klucze API. Klucz pk_test_… działa tylko na zweryfikowane numery.',
+				'Create the key at app.przypominamy.com. Test keys only send to verified numbers.',
 		},
 		{
-			displayName: 'Sekret Webhooka',
+			displayName: 'Webhook Secret',
 			name: 'webhookSecret',
 			type: 'string',
 			typeOptions: { password: true },
 			default: '',
 			placeholder: 'whsec_…',
 			description:
-				'Opcjonalnie. Sekret z panelu (Webhook) używany przez węzeł Przypominamy Trigger do weryfikacji podpisu X-Przypominamy-Signature.',
+				'Signing secret from the Webhook page. Required by the trigger to verify the X-Przypominamy-Signature header.',
 		},
 		{
-			displayName: 'Adres API',
+			displayName: 'API URL',
 			name: 'baseUrl',
 			type: 'string',
 			default: 'https://api.przypominamy.com',
-			description: 'Zostaw domyślny, chyba że korzystasz z własnej instancji bramki',
+			description: 'Keep the default URL unless you operate your own gateway',
 		},
 	];
 

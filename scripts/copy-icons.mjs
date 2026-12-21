@@ -1,4 +1,4 @@
-// Kopiuje ikony (svg/png) z nodes/ i credentials/ do dist/ — n8n ładuje je względem skompilowanych plików .node.js.
+// Kopiuje ikony (svg/png) z nodes/ i credentials/ do dist/. n8n ładuje je względem skompilowanych plików .node.js.
 import { cpSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

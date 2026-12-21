@@ -2,12 +2,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import type {
 	IDataObject,
+	IHookFunctions,
 	INodeType,
 	INodeTypeDescription,
 	IWebhookFunctions,
 	IWebhookResponseData,
 } from 'n8n-workflow';
-import { NodeConnectionType } from 'n8n-workflow';
+import { NodeConnectionType, NodeOperationError } from 'n8n-workflow';
 
 const MAX_AGE_SECONDS = 300;
 
@@ -16,12 +17,12 @@ export class PrzypominamyTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Przypominamy.com Trigger',
 		name: 'przypominamyTrigger',
-		icon: 'file:przypominamy.svg',
+		icon: { light: 'file:przypominamy.svg', dark: 'file:przypominamy.svg' },
 		group: ['trigger'],
 		version: 1,
 		subtitle: '={{ $parameter["events"].join(", ") }}',
 		description:
-			'Uruchamia workflow, gdy przypominamy.com wyśle webhook: status doręczenia SMS, odpowiedź odbiorcy albo kliknięcie w link',
+			'Start a workflow when a message status changes, a reply arrives or a link is clicked',
 		defaults: { name: 'Przypominamy.com Trigger' },
 		inputs: [],
 		outputs: [NodeConnectionType.Main],
@@ -37,53 +38,87 @@ export class PrzypominamyTrigger implements INodeType {
 		properties: [
 			{
 				displayName:
-					'Skopiuj adres Production URL z góry tego węzła i wklej go w panelu <a href="https://app.przypominamy.com/webhook" target="_blank">app.przypominamy.com/webhook</a>. Wyświetlony tam sekret (whsec_…) wpisz w danych dostępowych jako Sekret Webhooka — węzeł odrzuci wywołania bez poprawnego podpisu.',
+					'Copy the Production URL into the <a href="https://app.przypominamy.com/webhook" target="_blank">Webhook settings</a> and save the signing secret in your n8n credentials. The trigger rejects invalid signatures.',
 				name: 'notice',
 				type: 'notice',
 				default: '',
 			},
 			{
-				displayName: 'Zdarzenia',
+				displayName: 'Events',
 				name: 'events',
 				type: 'multiOptions',
 				required: true,
 				options: [
-					{ name: 'Wysłana (message.sent)', value: 'message.sent', description: 'Dostawca przyjął wiadomość do doręczenia' },
-					{ name: 'Doręczona (message.delivered)', value: 'message.delivered' },
-					{ name: 'Niedoręczona (message.undelivered)', value: 'message.undelivered' },
-					{ name: 'Błąd (message.failed)', value: 'message.failed' },
-					{ name: 'Wygasła (message.expired)', value: 'message.expired' },
-					{ name: 'Odpowiedź odbiorcy (message.received)', value: 'message.received', description: 'SMS przychodzący (2-way); data.inbound + data.opt_out' },
-					{ name: 'Kliknięcie w link (link.clicked)', value: 'link.clicked', description: 'Pierwsze kliknięcie w śledzony link {{link:…}}' },
+					{ name: 'Delivered (message.delivered)', value: 'message.delivered' },
+					{ name: 'Email Status Changed', value: 'email.status', description: 'Email identifier, new status and reference' },
+					{ name: 'Expired (message.expired)', value: 'message.expired' },
+					{ name: 'Failed (message.failed)', value: 'message.failed' },
+					{ name: 'Link Clicked (link.clicked)', value: 'link.clicked', description: 'First click on a tracked link' },
+					{ name: 'Reply (message.received)', value: 'message.received', description: 'Inbound SMS with data.inbound and data.opt_out' },
+					{ name: 'Sent (message.sent)', value: 'message.sent', description: 'The provider accepted the message for delivery' },
+					{ name: 'Undelivered (message.undelivered)', value: 'message.undelivered' },
 				],
 				default: ['message.delivered', 'message.undelivered', 'message.failed', 'message.expired'],
-				description: 'Które zdarzenia mają uruchamiać workflow. Pozostałe są potwierdzane (200), ale ignorowane.',
+				description: 'Select the events that start the workflow. Other events are acknowledged and ignored.',
 			},
 			{
-				displayName: 'Opcje',
+				displayName: 'Options',
 				name: 'options',
 				type: 'collection',
-				placeholder: 'Dodaj opcję',
+				placeholder: 'Add Option',
 				default: {},
 				options: [
 					{
-						displayName: 'Weryfikuj podpis',
+						displayName: 'Verify Signature',
 						name: 'verifySignature',
 						type: 'boolean',
 						default: true,
 						description:
-							'Sprawdza nagłówek X-Przypominamy-Signature (HMAC-SHA256 z sekretem webhooka, okno 5 minut). Wyłącz tylko do testów.',
+							'Whether to verify X-Przypominamy-Signature using HMAC-SHA256 and a five-minute window. Disable only for tests.',
 					},
 					{
-						displayName: 'Tylko dane zdarzenia',
+						displayName: 'Data Only',
 						name: 'dataOnly',
 						type: 'boolean',
 						default: false,
-						description: 'Emituje samą treść data (np. rekord wiadomości) zamiast całej koperty { id, type, created_at, data }.',
+						description: 'Whether to output the data object without the event envelope',
 					},
 				],
 			},
 		],
+	};
+
+	webhookMethods = {
+		default: {
+			async checkExists(this: IHookFunctions): Promise<boolean> {
+				const url = this.getNodeWebhookUrl('default');
+				return !!url && this.getWorkflowStaticData('node').registeredUrl === url;
+			},
+			async create(this: IHookFunctions): Promise<boolean> {
+				const url = this.getNodeWebhookUrl('default');
+				const credentials = await this.getCredentials('przypominamyApi');
+				const options = this.getNodeParameter('options', {}) as { verifySignature?: boolean };
+				if (options.verifySignature !== false && !credentials.webhookSecret) {
+					throw new NodeOperationError(this.getNode(), 'Save the webhook signing secret in your credentials first.');
+				}
+				if (this.getMode() === 'manual') return true;
+				const account = await this.helpers.httpRequestWithAuthentication.call(this, 'przypominamyApi', {
+					method: 'GET',
+					url: String(credentials.baseUrl || 'https://api.przypominamy.com').replace(/\/$/, '') + '/v1/account',
+					json: true,
+				});
+				if (!url || account.webhook_url !== url) {
+					throw new NodeOperationError(this.getNode(), 'Check the Production URL in your Przypominamy.com webhook settings. The account has one shared webhook.');
+				}
+				this.getWorkflowStaticData('node').registeredUrl = url;
+				return true;
+			},
+			async delete(this: IHookFunctions): Promise<boolean> {
+				// Wspólny adres konta należy do użytkownika. Usuwamy tylko lokalne powiązanie.
+				delete this.getWorkflowStaticData('node').registeredUrl;
+				return true;
+			},
+		},
 	};
 
 	async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
@@ -101,7 +136,7 @@ export class PrzypominamyTrigger implements INodeType {
 			const secret = String(credentials.webhookSecret ?? '').trim();
 			if (!secret) {
 				res.status(500).json({
-					error: 'Brak sekretu webhooka. Wpisz whsec_… z panelu (Webhook) w danych dostępowych Przypominamy.com API albo wyłącz weryfikację podpisu w opcjach węzła.',
+					error: 'Missing webhook secret. Copy it from the Webhook page to your n8n credentials and retry.',
 				});
 				return { noWebhookResponse: true };
 			}
@@ -116,7 +151,7 @@ export class PrzypominamyTrigger implements INodeType {
 		try {
 			payload = (typeof req.body === 'object' && req.body !== null ? req.body : JSON.parse(rawBody)) as IDataObject;
 		} catch {
-			res.status(400).json({ error: 'Nieprawidłowy JSON' });
+			res.status(400).json({ error: 'Invalid JSON' });
 			return { noWebhookResponse: true };
 		}
 
@@ -152,7 +187,7 @@ export function verifySignature(
 	secret: string,
 	nowSeconds = Math.floor(Date.now() / 1000),
 ): { ok: true } | { ok: false; reason: string } {
-	if (!header) return { ok: false, reason: 'Brak nagłówka X-Przypominamy-Signature' };
+	if (!header) return { ok: false, reason: 'Missing X-Przypominamy-Signature header' };
 
 	let t: number | undefined;
 	const sigs: string[] = [];
@@ -162,10 +197,10 @@ export function verifySignature(
 		if (k === 'v1' && v) sigs.push(v.toLowerCase());
 	}
 	if (!t || !Number.isFinite(t) || sigs.length === 0) {
-		return { ok: false, reason: 'Nieprawidłowy format podpisu (oczekiwano t=<unix>,v1=<hex>)' };
+		return { ok: false, reason: 'Invalid signature format. Expected t=<unix>,v1=<hex>.' };
 	}
 	if (Math.abs(nowSeconds - t) > MAX_AGE_SECONDS) {
-		return { ok: false, reason: `Podpis starszy niż ${MAX_AGE_SECONDS} s — odrzucono (ochrona przed powtórką)` };
+		return { ok: false, reason: `Signature timestamp outside the ${MAX_AGE_SECONDS} s window` };
 	}
 
 	const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
@@ -175,5 +210,5 @@ export function verifySignature(
 		const got = Buffer.from(s, 'hex');
 		if (got.length === expectedBuf.length && timingSafeEqual(got, expectedBuf)) return { ok: true };
 	}
-	return { ok: false, reason: 'Nieprawidłowy podpis webhooka' };
+	return { ok: false, reason: 'Invalid webhook signature' };
 }

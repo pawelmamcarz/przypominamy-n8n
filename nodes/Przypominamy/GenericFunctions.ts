@@ -5,7 +5,7 @@ import type {
 	IHttpRequestOptions,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { LoggerProxy, NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 const CREDENTIAL = 'przypominamyApi';
 
@@ -34,7 +34,7 @@ export async function przypominamyRequest(
 	const options: IHttpRequestOptions = {
 		method,
 		url: `${baseUrl}${endpoint}`,
-		headers: { Accept: 'application/json', 'User-Agent': 'n8n-nodes-przypominamy/1.1.0', ...(extraHeaders ?? {}) },
+		headers: { Accept: 'application/json', 'User-Agent': 'n8n-nodes-przypominamy/1.2.0', ...(extraHeaders ?? {}) },
 		json: true,
 		returnFullResponse: true,
 		ignoreHttpStatusErrors: true,
@@ -64,19 +64,35 @@ export async function przypominamyRequest(
 
 	const err = (payload ?? {}) as ApiErrorBody;
 	const code = err.error?.code ?? `http_${status}`;
-	const message = err.error?.message ?? (typeof payload === 'string' && payload ? payload : `Błąd HTTP ${status}`);
 	const param = err.error?.param;
 	const requestId = err.request_id ?? response.headers?.['x-request-id'];
+	const responseText = typeof payload === 'string' ? payload.trim() : '';
+	const shortText = responseText.length <= 200 && !/<(?:\/?[a-z]|[!?])/i.test(responseText) ? responseText : '';
+	const message = err.error?.message ?? (shortText || `API error (HTTP ${status})`);
+	if (typeof payload === 'string' && payload) {
+		try {
+			LoggerProxy.debug('Text response from the Przypominamy.com API', { status, requestId, excerpt: payload.slice(0, 256) });
+		} catch {
+			// Błąd loggera nie może przerwać obsługi błędu API.
+		}
+	}
 
-	const descriptionParts: string[] = [`Kod: ${code}`];
-	if (param) descriptionParts.push(`pole: ${param}`);
+	const descriptionParts: string[] = [`Code: ${code}`];
+	if (param) descriptionParts.push(`field: ${param}`);
+	if (param === 'purpose') descriptionParts.push('set Purpose in Additional Fields');
 	if (requestId) descriptionParts.push(`request_id: ${requestId}`);
 	if (status === 429 && response.headers?.['retry-after']) {
-		descriptionParts.push(`spróbuj ponownie za ${response.headers['retry-after']} s`);
+		descriptionParts.push(`retry in ${response.headers['retry-after']} s`);
+	} else if (!err.error?.message) {
+		if (status === 401 || status === 403) descriptionParts.push('check the API key and its scopes');
+		else if (status === 429) descriptionParts.push('retry after a delay');
+		else if (status >= 500 && method === 'POST') descriptionParts.push('check the dashboard for the result before retrying');
+		else if (status >= 500) descriptionParts.push('try again later');
+		else descriptionParts.push('check the operation settings and input');
 	}
 
 	throw new NodeApiError(this.getNode(), { error: err.error, request_id: requestId } as JsonObject, {
-		message: param ? `${message} (pole "${param}")` : message,
+		message: param ? `${message} (field "${param}")` : message,
 		description: descriptionParts.join(', '),
 		httpCode: String(status),
 		itemIndex,
@@ -112,7 +128,7 @@ export function parseMsisdnList(raw: unknown): string[] {
 	return Array.isArray(r) ? r : r ? [r] : [];
 }
 
-/** Parsuje pole JSON (obiekt) — przyjmuje string albo już sparsowany obiekt. */
+/** Parsuje pole JSON podane jako tekst lub obiekt. */
 export function parseJsonObject(
 	this: IExecuteFunctions,
 	raw: unknown,
@@ -125,13 +141,13 @@ export function parseJsonObject(
 		try {
 			value = JSON.parse(raw);
 		} catch {
-			throw new NodeOperationError(this.getNode(), `Pole "${fieldLabel}" musi zawierać poprawny JSON`, {
+			throw new NodeOperationError(this.getNode(), `Field "${fieldLabel}" must contain valid JSON`, {
 				itemIndex,
 			});
 		}
 	}
 	if (typeof value !== 'object' || Array.isArray(value)) {
-		throw new NodeOperationError(this.getNode(), `Pole "${fieldLabel}" musi być obiektem JSON ({ "klucz": "wartość" })`, {
+		throw new NodeOperationError(this.getNode(), `Field "${fieldLabel}" must be a JSON object ({ "key": "value" })`, {
 			itemIndex,
 		});
 	}

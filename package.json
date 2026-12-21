@@ -1,7 +1,7 @@
 {
   "name": "n8n-nodes-przypominamy",
-  "version": "1.1.0",
-  "description": "Węzeł n8n dla API SMS przypominamy.com — wysyłka SMS i wiadomości głosowych, kontakty, grupy, czarna lista, raporty oraz trigger webhooków ze statusem doręczenia. Polska bramka SMS, REST, webhooki HMAC.",
+  "version": "1.2.0",
+  "description": "Send SMS and voice messages in Poland, manage contacts and receive signed delivery notifications in n8n.",
   "keywords": [
     "n8n-community-node-package",
     "n8n",
@@ -39,6 +39,7 @@
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.json && node scripts/copy-icons.mjs",
+    "test": "npm run build && node --test test/nodes.test.cjs",
     "dev": "tsc -p tsconfig.json --watch",
     "lint": "eslint nodes credentials package.json",
     "lintfix": "eslint nodes credentials package.json --fix",

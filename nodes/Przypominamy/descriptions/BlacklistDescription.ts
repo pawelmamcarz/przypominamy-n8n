@@ -4,15 +4,15 @@ const show = (operation: string[]) => ({ show: { resource: ['blacklist'], operat
 
 export const blacklistOperations: INodeProperties[] = [
 	{
-		displayName: 'Operacja',
+		displayName: 'Operation',
 		name: 'operation',
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['blacklist'] } },
 		options: [
-			{ name: 'Dodaj', value: 'add', action: 'Dodaj numery do czarnej listy', description: 'POST /v1/blacklist' },
-			{ name: 'Usuń', value: 'remove', action: 'Usuń numer z czarnej listy', description: 'DELETE /v1/blacklist/{msisdn}' },
-			{ name: 'Lista', value: 'list', action: 'Lista czarnej listy', description: 'GET /v1/blacklist' },
+			{ name: 'Add', value: 'add', action: 'Add numbers to the blacklist', description: 'POST /v1/blacklist' },
+			{ name: 'Remove', value: 'remove', action: 'Remove number from the blacklist', description: 'DELETE /v1/blacklist/{msisdn}' },
+			{ name: 'List', value: 'list', action: 'List blacklisted numbers', description: 'GET /v1/blacklist' },
 		],
 		default: 'add',
 	},
@@ -20,34 +20,34 @@ export const blacklistOperations: INodeProperties[] = [
 
 export const blacklistFields: INodeProperties[] = [
 	{
-		displayName: 'Numery (msisdns)',
+		displayName: 'Phone Numbers',
 		name: 'msisdns',
 		type: 'string',
 		required: true,
 		default: '',
 		placeholder: '+48600100200, +48600100201',
 		displayOptions: show(['add']),
-		description: 'Numery po przecinku (do 1000). Odbiorcy z czarnej listy nie dostają wiadomości (status rejected, bez opłaty).',
+		description: 'Enter up to 1000 comma-separated numbers. Messages to blacklisted recipients are rejected at no charge.',
 	},
 	{
-		displayName: 'Powód',
+		displayName: 'Reason',
 		name: 'reason',
 		type: 'string',
 		default: '',
 		placeholder: 'reklamacja',
 		displayOptions: show(['add']),
-		description: 'Do 120 znaków; domyślnie "manual"',
+		description: 'Up to 120 characters. Defaults to "manual".',
 	},
 	{
-		displayName: 'Wygasa (expires_at)',
+		displayName: 'Expires At',
 		name: 'expiresAt',
 		type: 'dateTime',
 		default: '',
 		displayOptions: show(['add']),
-		description: 'Opcjonalny termin, po którym wpis przestaje obowiązywać',
+		description: 'Optional date and time when the entry expires',
 	},
 	{
-		displayName: 'Numer (msisdn)',
+		displayName: 'Phone Number',
 		name: 'msisdn',
 		type: 'string',
 		required: true,
@@ -65,11 +65,11 @@ export const blacklistFields: INodeProperties[] = [
 		description: 'Max number of results to return',
 	},
 	{
-		displayName: 'Kursor',
+		displayName: 'Cursor',
 		name: 'cursor',
 		type: 'string',
 		default: '',
 		displayOptions: show(['list']),
-		description: 'Wartość next_cursor z poprzedniej strony',
+		description: 'The next_cursor value from the previous page',
 	},
 ];

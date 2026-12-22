@@ -8,10 +8,16 @@ on:
         default: false
 permissions:
   contents: read
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, bielik]
+    timeout-minutes: 15
+    env:
+      npm_config_cache: ${{ runner.temp }}/npm-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,7 +32,10 @@ jobs:
   publish:
     needs: verify
     if: inputs.publish && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, bielik]
+    timeout-minutes: 15
+    env:
+      npm_config_cache: ${{ runner.temp }}/npm-cache
     permissions:
       contents: read
       id-token: write
